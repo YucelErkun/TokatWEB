@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Tokat Simülatörü</title>
+    <meta name="description" content="İki fotoğraf yükleyin ve 3D ortamda tokatlanmalarını izleyin. Tamamen tarayıcıda çalışır.">
+    
+    <style>
+        /* --- CSS STYLES --- */
+        :root {
+            --bg-color: #1a1a1a;
+            --text-color: #f0f0f0;
+            --accent-color: #ff4757;
+            --accent-hover: #ff6b81;
+            --panel-bg: rgba(255, 255, 255, 0.1);
+            --border-radius: 12px;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden; /* Canvas tüm ekranı kaplasın */
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* Üst Bilgi Paneli */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Tıklamalar 3D sahneye geçsin (gerektiğinde) */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            z-index: 10;
+        }
+
+        header {
+            background: linear-gradient(180deg, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 100%);
+            padding: 20px;
+            text-align: center;
+            pointer-events: auto;
+        }
+
+        h1 { margin: 0; font-size: 1.5rem; text-transform: uppercase; letter-spacing: 2px; }
+        .subtitle { font-size: 0.9rem; opacity: 0.8; margin-top: 5px; }
+        .privacy-note { font-size: 0.75rem; color: #aaa; margin-top: 5px; font-style: italic; }
+
+        /* Alt Kontrol Paneli */
+        #controls-container {
+            background: linear-gradient(0deg, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0) 100%);
+            padding: 20px;
+            pointer-events: auto;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+            align-items: center;
+        }
+
+        /* Dosya Yükleme Alanları */
+        .upload-zone {
+            background: var(--panel-bg);
+            border: 2px dashed rgba(255,255,255,0.3);
+            border-radius: var(--border-radius);
+            width: 140px;
+            height: 140px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .upload-zone:hover, .upload-zone.dragover {
+            background: rgba(255,255,255,0.2);
+            border-color: var(--text-color);
+        }
+
+        .upload-zone input {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+            z-index: 5; /* En üstte olsun ki tıklamayı yakalasın */
+        }
+
+        .upload-preview {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            position: absolute;
+            top: 0;
+            left: 0;
+            opacity: 0; /* JS ile görünür yapılacak */
+            transition: opacity 0.3s;
+            z-index: 1;
+        }
+
+        .zone-content {
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            pointer-events: none; /* Tıklama input'a geçsin */
+            width: 100%;
+        }
+
+        .zone-label {
+            font-size: 0.85rem;
+            font-weight: bold;
+            text-align: center;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            margin-bottom: 5px;
+        }
+
+        /* Yeni Eklenen Dosya Seç Görünümü */
+        .zone-btn-fake {
+            background-color: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            margin-bottom: 5px;
+            white-space: nowrap;
+        }
+        
+        .upload-zone:hover .zone-btn-fake {
+            background-color: rgba(255, 255, 255, 0.4);
+            color: #fff;
+        }
+
+        .zone-sub { font-size: 0.65rem; opacity: 0.7; }
+
+        /* Aksiyon Butonları */
+        .actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+            min-width: 150px;
+        }
+
+        button {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(255, 71, 87, 0.4);
+            transition: transform 0.1s, background-color 0.2s;
+            text-transform: uppercase;
+        }
+
+        button:hover { background-color: var(--accent-hover); transform: scale(1.05); }
+        button:active { transform: scale(0.95); }
+        button:disabled { background-color: #555; cursor: not-allowed; transform: none; }
+
+        .sound-toggle {
+            background: transparent;
+            box-shadow: none;
+            padding: 5px;
+            font-size: 0.9rem;
+            opacity: 0.8;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .sound-toggle:hover { background: rgba(255,255,255,0.1); }
+
+        /* Canvas */
+        #scene-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: radial-gradient(circle at center, #2a2a2a 0%, #000000 100%);
+        }
+
+        /* Fallback mesajı */
+        #fallback {
+            display: none;
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(0,0,0,0.9);
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        /* İmza / Credits */
+        .credits {
+            position: absolute;
+            bottom: 5px;
+            right: 10px;
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.3);
+            pointer-events: none;
+            user-select: none;
+            z-index: 20;
+            font-family: monospace;
+            letter-spacing: 1px;
+        }
+
+        /* Mobil Düzenlemeler */
+        @media (max-width: 600px) {
+            #controls-container {
+                padding: 10px;
+                gap: 10px;
+            }
+            .upload-zone { width: 110px; height: 110px; }
+            .zone-label { font-size: 0.7rem; }
+            .zone-btn-fake { padding: 4px 8px; font-size: 0.7rem; }
+            .zone-sub { display: none; }
+            button { padding: 10px 20px; font-size: 1rem; }
+            header { padding: 10px; }
+            h1 { font-size: 1.2rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- UI KATMANI -->
+    <div id="ui-layer">
+        <header>
+            <h1>3D Tokat Atıcı</h1>
+            <div class="subtitle">Fotoğrafları yükle, boşluk tuşuna veya butona bas!</div>
+            <div class="privacy-note">🔒 Gizlilik Notu: Fotoğraflar tarayıcınızda işlenir, sunucuya gönderilmez.</div>
+        </header>
+
+        <div id="controls-container">
+            <!-- Tokatı Atan (Slapper) -->
+            <div class="upload-zone" id="zone-slapper">
+                <input type="file" id="input-slapper" accept="image/*" aria-label="Tokat Atan Fotoğrafı Yükle">
+                <img id="preview-slapper" class="upload-preview" alt="">
+                <div class="zone-content">
+                    <div class="zone-label">TOKAT ATAN</div>
+                    <div class="zone-btn-fake">Dosya Seç</div>
+                    <div class="zone-sub">veya sürükle bırak</div>
+                </div>
+            </div>
+
+            <!-- Aksiyonlar -->
+            <div class="actions">
+                <button id="btn-slap">TOKATLA! 💥</button>
+                <button id="btn-sound" class="sound-toggle">🔊 Ses: Açık</button>
+            </div>
+
+            <!-- Tokatı Yiyen (Receiver) -->
+            <div class="upload-zone" id="zone-receiver">
+                <input type="file" id="input-receiver" accept="image/*" aria-label="Tokat Yiyen Fotoğrafı Yükle">
+                <img id="preview-receiver" class="upload-preview" alt="">
+                <div class="zone-content">
+                    <div class="zone-label">TOKAT YİYEN</div>
+                    <div class="zone-btn-fake">Dosya Seç</div>
+                    <div class="zone-sub">veya sürükle bırak</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- İmza -->
+        <div class="credits">Created by ErkunLabs</div>
+    </div>
+
+    <!-- 3D SAHNE -->
+    <div id="scene-container"></div>
+    
+    <!-- WebGL Fallback -->
+    <div id="fallback">
+        <h2>Tarayıcınız WebGL desteklemiyor.</h2>
+        <p>Lütfen modern bir tarayıcı (Chrome, Firefox, Edge, Safari) kullanın.</p>
+    </div>
+
+    <!-- JAVASCRIPT (MODÜL) -->
+    <script type="module">
+        // Three.js'i CDN'den import ediyoruz (Module sürümü)
+        import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+        // --- GLOBAL DEĞİŞKENLER ---
+        let scene, camera, renderer;
+        let slapperMesh, receiverMesh, slapperGroup, receiverGroup;
+        let slapperTexture, receiverTexture;
+        let isAnimating = false;
+        let soundEnabled = true;
+        let audioContext = null; // Kullanıcı etkileşimi ile başlatılacak
+
+        // Sahne Ayarları
+        const CONFIG = {
+            slapDuration: 1000, // ms cinsinden toplam animasyon süresi
+            cameraShakeIntensity: 0,
+            impactTime: 0.3, // Animasyonun %30'unda vuruş gerçekleşir
+        };
+
+        // --- BAŞLANGIÇ (INIT) ---
+        function init() {
+            const container = document.getElementById('scene-container');
+            
+            // WebGL Kontrolü
+            if (!window.WebGLRenderingContext) {
+                document.getElementById('fallback').style.display = 'block';
+                return;
+            }
+
+            // 1. Sahne Oluşturma
+            scene = new THREE.Scene();
+            // Arka plana hafif sis ekleyelim derinlik için
+            scene.fog = new THREE.FogExp2(0x111111, 0.02); 
+
+            // 2. Kamera
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1, 6); // Hafif yukarıdan bakış
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true; // Gölgeleri aç
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 4. Işıklandırma
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+            dirLight.position.set(2, 5, 5);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            scene.add(dirLight);
+
+            // 5. Objeleri Oluştur (Varsayılan Texture ile)
+            createObjects();
+
+            // 6. Event Listener'lar
+            window.addEventListener('resize', onWindowResize);
+            setupUI();
+            
+            // Animasyon Döngüsünü Başlat
+            animate();
+        }
+
+        // --- 3D OBJELERİN OLUŞTURULMASI ---
+        function createObjects() {
+            const textureLoader = new THREE.TextureLoader();
+            
+            // Varsayılan gri texture (yüklenene kadar)
+            const placeholderGeometry = new THREE.PlaneGeometry(2, 2);
+            const placeholderMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x888888, 
+                side: THREE.DoubleSide,
+                roughness: 0.4 
+            });
+
+            // -- TOKAT ATAN GRUBU --
+            slapperGroup = new THREE.Group();
+            slapperGroup.position.set(-1.5, 0, 0); // Solda durur
+            
+            // Atan Kişinin Resmi
+            slapperMesh = new THREE.Mesh(placeholderGeometry, placeholderMaterial.clone());
+            slapperMesh.castShadow = true;
+            slapperMesh.position.y = 1; // Yerde durmasın, havada (gövde hizası)
+            slapperGroup.add(slapperMesh);
+
+            // "El" Temsili (Görselin yanına küçük bir küre/kutu ekleyelim, vuruş hissi için)
+            // Bu, görselin sağ tarafına yapışık görünmez bir pivot noktası görevi görecek
+            scene.add(slapperGroup);
+
+            // -- TOKAT YİYEN GRUBU --
+            receiverGroup = new THREE.Group();
+            receiverGroup.position.set(1.5, 0, 0); // Sağda durur
+            
+            // Yiyen Kişinin Resmi
+            receiverMesh = new THREE.Mesh(placeholderGeometry, placeholderMaterial.clone());
+            receiverMesh.castShadow = true;
+            receiverMesh.position.y = 1;
+            receiverGroup.add(receiverMesh);
+            scene.add(receiverGroup);
+
+            // -- ZEMİN / GÖLGE İÇİN --
+            const floorGeo = new THREE.PlaneGeometry(20, 20);
+            const floorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x222222, 
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -0.5; // Karakterlerin biraz altı
+            floor.receiveShadow = true;
+            scene.add(floor);
+        }
+
+        // --- DOSYA YÜKLEME VE TEXTURE GÜNCELLEME ---
+        function updateTexture(file, isSlapper) {
+            if (!file) return;
+
+            const url = URL.createObjectURL(file);
+            const loader = new THREE.TextureLoader();
+
+            loader.load(url, (tex) => {
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.minFilter = THREE.LinearFilter; // Pikselleşmeyi önle
+                
+                // Aspect Ratio Hesapla ve Mesh'i Boyutlandır
+                const imageAspect = tex.image.width / tex.image.height;
+                // Sabit yükseklik (2 birim), genişlik orantılı
+                const height = 2.5;
+                const width = height * imageAspect;
+
+                const newGeo = new THREE.PlaneGeometry(width, height);
+
+                if (isSlapper) {
+                    slapperMesh.material.map = tex;
+                    slapperMesh.material.color.set(0xffffff); // Griyi beyaza çek
+                    slapperMesh.material.needsUpdate = true;
+                    slapperMesh.geometry.dispose();
+                    slapperMesh.geometry = newGeo;
+                    
+                    // Önizleme UI güncelle
+                    const preview = document.getElementById('preview-slapper');
+                    preview.src = url;
+                    preview.style.opacity = 1;
+                } else {
+                    receiverMesh.material.map = tex;
+                    receiverMesh.material.color.set(0xffffff);
+                    receiverMesh.material.needsUpdate = true;
+                    receiverMesh.geometry.dispose();
+                    receiverMesh.geometry = newGeo;
+
+                    // Önizleme UI güncelle
+                    const preview = document.getElementById('preview-receiver');
+                    preview.src = url;
+                    preview.style.opacity = 1;
+                }
+            });
+        }
+
+        // --- SES SENTEZLEME (WEBAUDIO API) ---
+        // Harici dosya yok, sesi kodla üretiyoruz.
+        function playSlapSoundEffect() {
+            if (!soundEnabled) return;
+
+            // AudioContext'i kullanıcı etkileşimiyle başlat
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+
+            const t = audioContext.currentTime;
+
+            // 1. Gürültü (Noise) - "Şlap" sesi için (Et/Deri çarpması)
+            const bufferSize = audioContext.sampleRate * 0.1; // 0.1 saniyelik buffer
+            const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+
+            const noise = audioContext.createBufferSource();
+            noise.buffer = buffer;
+
+            // Filtre: Sesi biraz boğuklaştır (gerçekçi tokat)
+            const noiseFilter = audioContext.createBiquadFilter();
+            noiseFilter.type = 'lowpass';
+            noiseFilter.frequency.setValueAtTime(1000, t);
+
+            const noiseGain = audioContext.createGain();
+            noiseGain.gain.setValueAtTime(1, t);
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, t + 0.1); // Hızlı sönümleme
+
+            noise.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(audioContext.destination);
+            noise.start(t);
+
+            // 2. Osilatör (Thud) - Darbenin ağırlığı için
+            const osc = audioContext.createOscillator();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(150, t);
+            osc.frequency.exponentialRampToValueAtTime(40, t + 0.15); // Pitch drop
+
+            const oscGain = audioContext.createGain();
+            oscGain.gain.setValueAtTime(0.5, t);
+            oscGain.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+
+            osc.connect(oscGain);
+            oscGain.connect(audioContext.destination);
+            osc.start(t);
+        }
+
+        // --- ANİMASYON MANTIĞI ---
+        let startTime = null;
+
+        function triggerSlap() {
+            if (isAnimating) return;
+            isAnimating = true;
+            startTime = Date.now();
+            
+            // Eğer AudioContext hiç başlamadıysa başlat (Mobil tarayıcılar için önemli)
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioContext.state === 'suspended') audioContext.resume();
+        }
+
+        // Easing Fonksiyonu (Daha doğal hareket için)
+        // t: 0 ile 1 arası değer
+        function easeOutBack(x) {
+            const c1 = 1.70158;
+            const c3 = c1 + 1;
+            return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+        }
+        
+        function easeInQuad(x) {
+            return x * x;
+        }
+
+        function updateAnimation() {
+            if (!isAnimating) return;
+
+            const now = Date.now();
+            const elapsed = now - startTime;
+            let progress = elapsed / CONFIG.slapDuration;
+
+            if (progress > 1) {
+                // Animasyon bitti, resetle
+                progress = 1;
+                isAnimating = false;
+                
+                // Pozisyonları sıfırla
+                slapperGroup.rotation.z = 0;
+                slapperGroup.position.x = -1.5;
+                receiverGroup.rotation.z = 0;
+                receiverGroup.position.x = 1.5;
+                receiverGroup.rotation.x = 0;
+                return;
+            }
+
+            // --- ANIMASYON FAZLARI ---
+            
+            // Faz 1: Hazırlık (Wind up) - %0-%25
+            // Geriye doğru çekilme
+            if (progress < 0.25) {
+                const p = progress / 0.25; // 0-1 normalize
+                slapperGroup.rotation.z = THREE.MathUtils.lerp(0, 0.5, easeInQuad(p)); // Geri yat
+                slapperGroup.position.x = THREE.MathUtils.lerp(-1.5, -2.0, p); // Geri git
+            } 
+            // Faz 2: Vuruş (Swing) - %25-%30
+            // Çok hızlı ileri gitme
+            else if (progress < 0.30) {
+                const p = (progress - 0.25) / 0.05;
+                slapperGroup.rotation.z = THREE.MathUtils.lerp(0.5, -0.8, p); // İleri savrul
+                slapperGroup.position.x = THREE.MathUtils.lerp(-2.0, 1.0, p); // Yiyene yaklaş
+            }
+            // Faz 3: Temas ve Sekme (Impact & Recoil) - %30 sonrası
+            else {
+                // Sadece 1 kere tetikle (progress geçiş anında)
+                if (!slapperGroup.userData.hitTriggered) {
+                    playSlapSoundEffect();
+                    CONFIG.cameraShakeIntensity = 0.3; // Kamerayı salla
+                    slapperGroup.userData.hitTriggered = true;
+                }
+
+                // Yiyen tepkisi
+                // Kafa geriye gider ve hafif döner
+                const recoveryP = (progress - 0.3) / 0.7; // 0-1 arası iyileşme süreci
+                
+                // Yiyen animasyonu (Darbe anında ani fırlama, sonra yavaş dönüş)
+                // Basit bir sinüs dalgası ile sönümleme
+                const recoilFactor = Math.exp(-recoveryP * 5) * Math.cos(recoveryP * 10);
+                
+                receiverGroup.rotation.z = -0.5 * recoilFactor; // Yana yatma
+                receiverGroup.rotation.x = -0.8 * recoilFactor; // Geriye gitme
+                receiverGroup.position.x = 1.5 + (0.5 * recoilFactor); // Sağa savrulma
+
+                // Atan kişi yavaşça yerine döner
+                slapperGroup.rotation.z = THREE.MathUtils.lerp(-0.8, 0, recoveryP);
+                slapperGroup.position.x = THREE.MathUtils.lerp(1.0, -1.5, recoveryP);
+            }
+
+            // Flag resetleme (animasyon başı için)
+            if (progress < 0.3) slapperGroup.userData.hitTriggered = false;
+        }
+
+        function updateCameraShake() {
+            if (CONFIG.cameraShakeIntensity > 0) {
+                const shake = CONFIG.cameraShakeIntensity;
+                camera.position.x = (Math.random() - 0.5) * shake;
+                camera.position.y = 1 + (Math.random() - 0.5) * shake;
+                camera.position.z = 6 + (Math.random() - 0.5) * shake;
+
+                // Sönümleme
+                CONFIG.cameraShakeIntensity *= 0.9;
+                if (CONFIG.cameraShakeIntensity < 0.01) {
+                    CONFIG.cameraShakeIntensity = 0;
+                    // Reset camera
+                    camera.position.set(0, 1, 6);
+                }
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            updateAnimation();
+            updateCameraShake();
+
+            // Atan/Yiyen plane'leri her zaman kameraya hafif baksın (Billboarding benzeri ama tam değil)
+            if (!isAnimating) {
+                // Boşta dururken hafif salınım (canlılık hissi)
+                const time = Date.now() * 0.001;
+                slapperGroup.position.y = Math.sin(time) * 0.05;
+                receiverGroup.position.y = Math.cos(time) * 0.05;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // --- UI & EVENT HANDLING ---
+        function setupUI() {
+            // Butonlar
+            document.getElementById('btn-slap').addEventListener('click', triggerSlap);
+            
+            const soundBtn = document.getElementById('btn-sound');
+            soundBtn.addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                soundBtn.innerText = soundEnabled ? "🔊 Ses: Açık" : "🔇 Ses: Kapalı";
+            });
+
+            // Klavye
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' || e.code === 'Enter') {
+                    triggerSlap();
+                }
+            });
+
+            // Dosya Girişleri (Change Events)
+            setupFileInput('input-slapper', true);
+            setupFileInput('input-receiver', false);
+
+            // Sürükle Bırak (Drag & Drop)
+            setupDragDrop('zone-slapper', 'input-slapper');
+            setupDragDrop('zone-receiver', 'input-receiver');
+        }
+
+        function setupFileInput(id, isSlapper) {
+            const input = document.getElementById(id);
+            input.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    updateTexture(e.target.files[0], isSlapper);
+                }
+            });
+        }
+
+        function setupDragDrop(zoneId, inputId) {
+            const zone = document.getElementById(zoneId);
+            const input = document.getElementById(inputId);
+
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                zone.addEventListener(eventName, preventDefaults, false);
+            });
+
+            function preventDefaults(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                zone.addEventListener(eventName, () => zone.classList.add('dragover'), false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                zone.addEventListener(eventName, () => zone.classList.remove('dragover'), false);
+            });
+
+            zone.addEventListener('drop', (e) => {
+                const dt = e.dataTransfer;
+                const files = dt.files;
+                if (files && files[0]) {
+                    input.files = files; // Input'a ata (opsiyonel)
+                    // Hangi zone ise ona göre texture yükle
+                    const isSlapper = zoneId.includes('slapper');
+                    updateTexture(files[0], isSlapper);
+                }
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Başlat
+        init();
+    </script>
+</body>
+</html>
